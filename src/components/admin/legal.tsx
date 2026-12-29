@@ -21,6 +21,7 @@ interface LegalForm {
   legal_name: string;
   ninea: string;
   rccm: string;
+  invoice_tax_note: string;
   terms_body: string | null;
   privacy_body: string | null;
 }
@@ -31,6 +32,7 @@ const toForm = (farm: FarmSettings): LegalForm => ({
   legal_name: farm.legal_name ?? "",
   ninea: farm.ninea ?? "",
   rccm: farm.rccm ?? "",
+  invoice_tax_note: farm.invoice_tax_note ?? "",
   terms_body: farm.terms_body?.trim() ? farm.terms_body : null,
   privacy_body: farm.privacy_body?.trim() ? farm.privacy_body : null,
 });
@@ -79,6 +81,7 @@ export function LegalAdmin() {
         legal_name: form.legal_name.trim() || null,
         ninea: form.ninea.trim() || null,
         rccm: form.rccm.trim() || null,
+        invoice_tax_note: form.invoice_tax_note.trim() || null,
         ...texts,
         ...(textsChanged ? { legal_updated_at: new Date().toISOString() } : {}),
         updated_at: new Date().toISOString(),
@@ -138,6 +141,20 @@ export function LegalAdmin() {
               onChange={(e) => setForm({ ...form, rccm: e.target.value })}
               className="input mt-1"
             />
+          </label>
+          <label className="block text-sm md:col-span-3">
+            <span className="font-medium">Mention fiscale sur les factures</span>
+            <input
+              value={form.invoice_tax_note}
+              maxLength={300}
+              placeholder="Ex. : régime fiscal ou mention TVA, à confirmer avec votre comptable"
+              onChange={(e) => setForm({ ...form, invoice_tax_note: e.target.value })}
+              className="input mt-1"
+            />
+            <span className="mt-1 block text-xs text-muted-foreground">
+              Imprimée en bas de chaque facture. Demandez à votre comptable la mention qui
+              correspond à votre régime (TVA ou non).
+            </span>
           </label>
         </div>
       </fieldset>
