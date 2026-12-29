@@ -7,14 +7,17 @@ import {
   brevo,
   buildCustomerEmail,
   buildSms,
+  buildStatusEmail,
   type Channel,
   formatFcfa,
   gsm7Length,
   isGsm7,
   normalizeSenegalPhone,
   notifyOrder,
+  type NotifyConfig,
   type NotifyOrder,
   type NotifyRepo,
+  notifyStatus,
 } from "../_shared/notify.ts";
 import { handle } from "../order-notify/index.ts";
 
@@ -44,10 +47,25 @@ const order = (over: Partial<NotifyOrder> = {}): NotifyOrder => ({
   ...over,
 });
 
+const ADMIN = "44444444-4444-4444-8444-444444444444";
+
 function memoryRepo(o: NotifyOrder | null = order(), email: string | null = "awa@example.sn") {
   const sent: Record<Channel, string | null> = { email: null, sms: null };
-  const repo: NotifyRepo & { sent: typeof sent } = {
+  const statusSent = new Set<string>();
+  const repo: NotifyRepo & { sent: typeof sent; statusSent: typeof statusSent } = {
     sent,
+    statusSent,
+    isAdmin: (uid) => Promise.resolve(uid === ADMIN),
+    claimStatus: (id, kind, at) => {
+      const key = `${id}|${kind}|${at}`;
+      if (statusSent.has(key)) return Promise.resolve(false);
+      statusSent.add(key);
+      return Promise.resolve(true);
+    },
+    releaseStatus: (id, kind, at) => {
+      statusSent.delete(`${id}|${kind}|${at}`);
+      return Promise.resolve();
+    },
     getOrder: (id) => Promise.resolve(id === o?.id ? o : null),
     getUserEmail: () => Promise.resolve(email),
     claim: (_id, ch) => {
@@ -342,4 +360,154 @@ Deno.test("e-mail : pied de page avec les infos de la ferme", () => {
     custom.html,
     "Ferme &lt;Test&gt; · Produits fermiers livrés · Bignona · 77 000 00 00",
   );
+});
+
+/* ---------------- e-mails de suivi ---------------- */
+
+const shipped = () =>
+  order({
+    status: "shipped",
+    shipped_at: "2026-10-13T08:00:00Z",
+    total_amount: "16400.00",
+    items: [
+      {
+        product_name: "Poulet de chair au kg",
+        quantity: 4,
+        unit_price: "3000.00",
+        sold_by_weight: true,
+        actual_quantity: 4.3,
+        unit: "kg",
+      },
+      { product_name: "Plateau de 30 œufs", quantity: 1, unit_price: "3500.00" },
+    ],
+  });
+
+Deno.test("e-mail « en livraison » : poids réel, montant à régler, téléphone", () => {
+  const m = buildStatusEmail(shipped(), "shipped", SITE);
+  assertEquals(m.subject, "Votre commande 0F3A9C21 est en route — MendyKounda");
+  assertStringIncludes(m.html, "pesé : 4,3 kg");
+  assertStringIncludes(m.html, "12 900 F CFA");
+  assertStringIncludes(m.html, "À régler à la livraison : 16 400 F CFA.");
+  assertStringIncludes(m.html, "77 123 45 67");
+  assertStringIncludes(m.text, "https://mendykounda.sn/orders");
+  const paid = buildStatusEmail(order({ ...shipped(), payment_status: "paid" }), "shipped", SITE);
+  assertStringIncludes(paid.html, "déjà réglée");
+});
+
+Deno.test("e-mail « livrée » : remerciement, réclamation sous 24 h, avis", () => {
+  const m = buildStatusEmail(order({ status: "delivered" }), "delivered", SITE, {
+    name: "Ferme MendyKounda",
+    location: "Ziguinchor",
+    phone: "77 000 00 00",
+  });
+  assertEquals(m.subject, "Commande 0F3A9C21 livrée — merci !");
+  assertStringIncludes(m.html, "sous 24 heures");
+  assertStringIncludes(m.html, "77 000 00 00");
+  assertStringIncludes(m.html, "Donner mon avis");
+});
+
+Deno.test("e-mail « annulée » : motif échappé et remboursement si payée", () => {
+  const m = buildStatusEmail(
+    order({
+      status: "cancelled",
+      cancel_reason: "Rupture <de stock>",
+      payment_status: "paid",
+      payment_method: "wave",
+    }),
+    "cancelled",
+    SITE,
+  );
+  assertEquals(m.subject, "Commande 0F3A9C21 annulée — MendyKounda");
+  assertStringIncludes(m.html, "Rupture &lt;de stock&gt;");
+  assert(!m.html.includes("<de stock>"));
+  assertStringIncludes(m.html, "remboursé sur votre compte Wave sous 7 jours");
+  const unpaid = buildStatusEmail(order({ status: "cancelled" }), "cancelled", SITE);
+  assert(!unpaid.html.includes("rembours"));
+});
+
+Deno.test("notifyStatus : réservé à l'admin, un seul e-mail par passage", async () => {
+  const repo = memoryRepo(shipped());
+  const f = fakeSenders();
+  const deps = { repo, mailer: f.mailer, config: fullConfig };
+  await assertRejects(() => notifyStatus(deps, USER, ORDER, "shipped"));
+  assertEquals(await notifyStatus(deps, ADMIN, ORDER, "shipped"), { email: "sent" });
+  assertEquals(await notifyStatus(deps, ADMIN, ORDER, "shipped"), { email: "already_sent" });
+  assertEquals(f.emails.length, 1);
+  assertEquals(f.emails[0].to, "awa@example.sn");
+});
+
+Deno.test("notifyStatus : nouvelle tentative de livraison = nouvel e-mail", async () => {
+  const o = shipped();
+  const repo = memoryRepo(o);
+  const f = fakeSenders();
+  const deps = { repo, mailer: f.mailer, config: fullConfig };
+  await notifyStatus(deps, ADMIN, ORDER, "shipped");
+  o.shipped_at = "2026-10-14T08:00:00Z"; // livraison échouée puis repartie
+  assertEquals(await notifyStatus(deps, ADMIN, ORDER, "shipped"), { email: "sent" });
+  assertEquals(f.emails.length, 2);
+});
+
+Deno.test(
+  "notifyStatus : rien si statut périmé, annulation par le client ou e-mail non configuré",
+  async () => {
+    const f = fakeSenders();
+    const send = (
+      o: NotifyOrder,
+      kind: "shipped" | "delivered" | "cancelled",
+      config: NotifyConfig = fullConfig,
+    ) => notifyStatus({ repo: memoryRepo(o), mailer: f.mailer, config }, ADMIN, ORDER, kind);
+    assertEquals(await send(shipped(), "delivered"), { email: "skipped" });
+    assertEquals(
+      await send(
+        order({
+          status: "cancelled",
+          cancelled_at: "2026-10-13T08:00:00Z",
+          cancelled_by: "customer",
+        }),
+        "cancelled",
+      ),
+      { email: "skipped" },
+    );
+    assertEquals(await send(shipped(), "shipped", { ...fullConfig, emailFrom: undefined }), {
+      email: "skipped",
+    });
+    assertEquals(f.emails.length, 0);
+  },
+);
+
+Deno.test("notifyStatus : un échec libère la réservation pour réessayer", async () => {
+  const repo = memoryRepo(shipped());
+  const failing = fakeSenders({ email: true });
+  assertEquals(
+    await notifyStatus(
+      { repo, mailer: failing.mailer, config: fullConfig },
+      ADMIN,
+      ORDER,
+      "shipped",
+    ),
+    { email: "failed" },
+  );
+  const ok = fakeSenders();
+  assertEquals(
+    await notifyStatus({ repo, mailer: ok.mailer, config: fullConfig }, ADMIN, ORDER, "shipped"),
+    { email: "sent" },
+  );
+});
+
+Deno.test("order-notify : e-mail de suivi via le handler (type, droits)", async () => {
+  const f = fakeSenders();
+  const deps = (uid: string) => ({
+    repo: memoryRepo(shipped()),
+    mailer: f.mailer,
+    sms: f.smsSender,
+    config: fullConfig,
+    userId: () => Promise.resolve(uid),
+  });
+  const post = (body: unknown) =>
+    new Request(TEST_URL, { method: "POST", body: JSON.stringify(body) });
+  assertEquals((await handle(post({ order_id: ORDER, kind: "paid" }), deps(ADMIN))).status, 400);
+  assertEquals((await handle(post({ order_id: ORDER, kind: "shipped" }), deps(USER))).status, 403);
+  const ok = await handle(post({ order_id: ORDER, kind: "shipped" }), deps(ADMIN));
+  assertEquals(await ok.json(), { email: "sent" });
+  assertEquals(f.sms.length, 0);
 });

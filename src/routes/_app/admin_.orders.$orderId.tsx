@@ -22,6 +22,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { TablesUpdate } from "@/integrations/supabase/types";
 import { useAuth } from "@/lib/auth";
 import { useFarm } from "@/lib/farm";
+import { notifyCustomerOfStatus } from "@/lib/notify";
 import { ADMIN_ALERTS_KEY } from "@/lib/admin-alerts";
 import { formatDateTime, formatPrice } from "@/lib/format";
 import {
@@ -183,6 +184,7 @@ function OrderSheet({ order }: Readonly<{ order: SheetOrder }>) {
     else {
       toast.success(success);
       refresh();
+      void notifyCustomerOfStatus(order.id, values.status);
     }
   };
 

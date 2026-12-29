@@ -6,6 +6,21 @@ Après chaque commande, le site appelle l'Edge Function `order-notify`, qui envo
   estimée, bouton « Suivre ma commande ») et un SMS court ;
 - **à la ferme** (facultatif) : un e-mail « Nouvelle commande ».
 
+Ensuite, quand l'équipe fait avancer la commande dans l'admin, le client reçoit
+un **e-mail de suivi** :
+
+| Passage dans l'admin | E-mail au client |
+| --- | --- |
+| « Partir en livraison » | **Votre commande est en route** : articles avec le poids réel pesé, total, montant à régler au livreur (ou « déjà réglée »), rappel de garder son téléphone à portée |
+| « Marquer comme livrée » ou « Retirée à la ferme » | **Commande livrée, merci !** : invitation à donner son avis, réclamation sous 24 heures |
+| « Annuler la commande » | **Commande annulée** : motif choisi par la ferme, et annonce du remboursement sous 7 jours si elle était payée |
+
+Un message « Client prévenu par e-mail » s'affiche dans l'admin quand l'e-mail
+est parti. Un seul e-mail par passage : un double clic n'en envoie pas deux,
+mais une nouvelle tentative de livraison après un échec en renvoie un. Pas
+d'e-mail quand le client annule lui-même, ni pour l'annulation automatique des
+paiements Wave abandonnés. Les e-mails de suivi ne partent pas en SMS.
+
 Exemple de SMS (129 caractères, un seul SMS) :
 
 ```
@@ -23,7 +38,8 @@ Le SMS n'est envoyé qu'aux numéros mobiles sénégalais (`77…`, `+221 7…`,
 
 ## 1. Base de données
 
-SQL Editor → exécute `supabase/migrations/20261015090000_order_notifications.sql`.
+SQL Editor → exécute `supabase/migrations/20261015090000_order_notifications.sql`,
+puis, pour les e-mails de suivi, `supabase/migrations/20261029090000_order_status_emails.sql`.
 
 ## 2. Compte Brevo
 
@@ -75,13 +91,19 @@ site est en ligne.
 supabase functions deploy order-notify
 ```
 
+À refaire après chaque mise à jour de la fonction (par exemple l'ajout des
+e-mails de suivi).
+
 ## 5. Tester
 
 1. Passe une commande sur le site avec ton propre compte et ton numéro.
 2. Tu dois recevoir l'e-mail (vérifie les spams la première fois), le SMS, et
    l'alerte sur `ADMIN_EMAIL`.
 3. Dans l'admin → Commandes : `E-mail ✓ · SMS ✓`.
-4. En cas de souci : Supabase → *Edge Functions → order-notify → Logs*, et dans
+4. Fais passer la commande en livraison, puis livrée : à chaque fois, le message
+   « Client prévenu par e-mail » s'affiche et l'e-mail arrive. Essaie aussi une
+   annulation avec un motif.
+5. En cas de souci : Supabase → *Edge Functions → order-notify → Logs*, et dans
    Brevo : *Transactionnel → Logs* (e-mails) et *SMS → Logs*.
 
 ## Remarques

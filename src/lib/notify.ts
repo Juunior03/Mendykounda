@@ -1,10 +1,12 @@
 /**
- * Demande l'envoi des confirmations (e-mail + SMS) d'une commande.
- * Ne bloque jamais le parcours : au pire, aucune notification n'est envoyée.
- * Le serveur garantit un seul envoi par commande.
+ * Notifications de commande envoyées par l'Edge Function order-notify.
+ * Ne bloquent jamais le parcours : au pire, aucun message n'est envoyé.
+ * Le serveur garantit un seul envoi par commande (ou par changement de statut).
  */
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
+/** Confirmations (e-mail + SMS) juste après la commande. */
 export async function notifyOrderPlaced(orderId: string, timeoutMs = 4000): Promise<void> {
   const call = supabase.functions
     .invoke("order-notify", { body: { order_id: orderId } })
@@ -13,4 +15,25 @@ export async function notifyOrderPlaced(orderId: string, timeoutMs = 4000): Prom
     })
     .catch((err) => console.warn("[notifications] envoi impossible :", err));
   await Promise.race([call, new Promise((r) => setTimeout(r, timeoutMs))]);
+}
+
+/** Statuts qui déclenchent un e-mail de suivi au client. */
+const STATUS_EMAILS = new Set(["shipped", "delivered", "cancelled"]);
+
+/**
+ * E-mail de suivi au client (« En livraison », « Livrée », « Annulée »),
+ * à appeler par l'admin après un changement de statut réussi.
+ */
+export async function notifyCustomerOfStatus(orderId: string, status: string | undefined) {
+  if (!status || !STATUS_EMAILS.has(status)) return;
+  try {
+    const { data, error } = await supabase.functions.invoke<{ email?: string }>("order-notify", {
+      body: { order_id: orderId, kind: status },
+    });
+    if (error) throw error;
+    if (data?.email === "sent") toast.success("Client prévenu par e-mail");
+    if (data?.email === "failed") toast.warning("L'e-mail au client n'a pas pu partir");
+  } catch (err) {
+    console.warn("[notifications] e-mail de suivi impossible :", err);
+  }
 }

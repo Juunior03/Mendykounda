@@ -1,20 +1,26 @@
 /**
  * POST /functions/v1/order-notify   (utilisateur connecté)
  *   { order_id } -> { email, sms }  chacun : sent | already_sent | skipped | failed
- *
- * Appelée par le site juste après place_order. Envoie la confirmation par
- * e-mail et par SMS (une seule fois par commande) et alerte la ferme.
+ *     Appelée par le site juste après place_order : confirmation par e-mail et
+ *     SMS (une seule fois par commande) et alerte à la ferme.
+ *   { order_id, kind: "shipped" | "delivered" | "cancelled" } -> { email }
+ *     Appelée par l'admin après un changement de statut : e-mail de suivi au
+ *     client. Réservée à l'équipe de la ferme.
  *
  * Secrets (tous facultatifs, le canal est ignoré s'il manque sa config) :
  *   BREVO_API_KEY, SITE_URL, EMAIL_FROM, EMAIL_FROM_NAME, ADMIN_EMAIL, SMS_SENDER
  */
 import {
+  ForbiddenError,
   type Mailer,
   NotFoundError,
   type NotifyConfig,
   type NotifyRepo,
   notifyOrder,
+  notifyStatus,
+  STATUS_KINDS,
   type SmsSender,
+  type StatusKind,
   brevo,
 } from "../_shared/notify.ts";
 import { notifyRepo } from "../_shared/notify-repo.ts";
@@ -42,9 +48,13 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const orderId = String(body?.order_id ?? "");
     if (!UUID.test(orderId)) return json({ error: "Commande invalide" }, 400);
 
-    return json(await notifyOrder(deps, userId, orderId));
+    const kind = body?.kind;
+    if (kind === undefined) return json(await notifyOrder(deps, userId, orderId));
+    if (!STATUS_KINDS.includes(kind)) return json({ error: "Type d'e-mail invalide" }, 400);
+    return json(await notifyStatus(deps, userId, orderId, kind as StatusKind));
   } catch (err) {
     if (err instanceof NotFoundError) return json({ error: err.message }, 404);
+    if (err instanceof ForbiddenError) return json({ error: err.message }, 403);
     console.error("[order-notify]", err);
     return json({ error: "Erreur interne" }, 500);
   }
