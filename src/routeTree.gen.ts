@@ -24,6 +24,7 @@ import { Route as AppOrderConfirmationRouteImport } from './routes/_app/order-co
 import { Route as AppOrdersRouteImport } from './routes/_app/orders'
 import { Route as AppResetPasswordRouteImport } from './routes/_app/reset-password'
 import { Route as AppShopRouteImport } from './routes/_app/shop'
+import { Route as AppFactureOrderIdRouteImport } from './routes/_app/facture.$orderId'
 import { Route as AppProductsSlugRouteImport } from './routes/_app/products.$slug'
 import { Route as AppAdminCustomersCustomerIdRouteImport } from './routes/_app/admin_.customers.$customerId'
 import { Route as AppAdminOrdersOrderIdRouteImport } from './routes/_app/admin_.orders.$orderId'
@@ -102,6 +103,11 @@ const AppShopRoute = AppShopRouteImport.update({
   path: '/shop',
   getParentRoute: () => AppRoute,
 } as any)
+const AppFactureOrderIdRoute = AppFactureOrderIdRouteImport.update({
+  id: '/facture/$orderId',
+  path: '/facture/$orderId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppProductsSlugRoute = AppProductsSlugRouteImport.update({
   id: '/products/$slug',
   path: '/products/$slug',
@@ -134,6 +140,7 @@ export interface FileRoutesByFullPath {
   '/orders': typeof AppOrdersRoute
   '/reset-password': typeof AppResetPasswordRoute
   '/shop': typeof AppShopRoute
+  '/facture/$orderId': typeof AppFactureOrderIdRoute
   '/products/$slug': typeof AppProductsSlugRoute
   '/admin/customers/$customerId': typeof AppAdminCustomersCustomerIdRoute
   '/admin/orders/$orderId': typeof AppAdminOrdersOrderIdRoute
@@ -153,6 +160,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof AppResetPasswordRoute
   '/shop': typeof AppShopRoute
   '/': typeof AppIndexRoute
+  '/facture/$orderId': typeof AppFactureOrderIdRoute
   '/products/$slug': typeof AppProductsSlugRoute
   '/admin/customers/$customerId': typeof AppAdminCustomersCustomerIdRoute
   '/admin/orders/$orderId': typeof AppAdminOrdersOrderIdRoute
@@ -174,6 +182,7 @@ export interface FileRoutesById {
   '/_app/reset-password': typeof AppResetPasswordRoute
   '/_app/shop': typeof AppShopRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/facture/$orderId': typeof AppFactureOrderIdRoute
   '/_app/products/$slug': typeof AppProductsSlugRoute
   '/_app/admin_/customers/$customerId': typeof AppAdminCustomersCustomerIdRoute
   '/_app/admin_/orders/$orderId': typeof AppAdminOrdersOrderIdRoute
@@ -195,6 +204,7 @@ export interface FileRouteTypes {
     | '/orders'
     | '/reset-password'
     | '/shop'
+    | '/facture/$orderId'
     | '/products/$slug'
     | '/admin/customers/$customerId'
     | '/admin/orders/$orderId'
@@ -214,6 +224,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/shop'
     | '/'
+    | '/facture/$orderId'
     | '/products/$slug'
     | '/admin/customers/$customerId'
     | '/admin/orders/$orderId'
@@ -234,6 +245,7 @@ export interface FileRouteTypes {
     | '/_app/reset-password'
     | '/_app/shop'
     | '/_app/'
+    | '/_app/facture/$orderId'
     | '/_app/products/$slug'
     | '/_app/admin_/customers/$customerId'
     | '/_app/admin_/orders/$orderId'
@@ -350,6 +362,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppShopRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/facture/$orderId': {
+      id: '/_app/facture/$orderId'
+      path: '/facture/$orderId'
+      fullPath: '/facture/$orderId'
+      preLoaderRoute: typeof AppFactureOrderIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/products/$slug': {
       id: '/_app/products/$slug'
       path: '/products/$slug'
@@ -389,6 +408,7 @@ interface AppRouteChildren {
   AppResetPasswordRoute: typeof AppResetPasswordRoute
   AppShopRoute: typeof AppShopRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppFactureOrderIdRoute: typeof AppFactureOrderIdRoute
   AppProductsSlugRoute: typeof AppProductsSlugRoute
   AppAdminCustomersCustomerIdRoute: typeof AppAdminCustomersCustomerIdRoute
   AppAdminOrdersOrderIdRoute: typeof AppAdminOrdersOrderIdRoute
@@ -409,6 +429,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppResetPasswordRoute: AppResetPasswordRoute,
   AppShopRoute: AppShopRoute,
   AppIndexRoute: AppIndexRoute,
+  AppFactureOrderIdRoute: AppFactureOrderIdRoute,
   AppProductsSlugRoute: AppProductsSlugRoute,
   AppAdminCustomersCustomerIdRoute: AppAdminCustomersCustomerIdRoute,
   AppAdminOrdersOrderIdRoute: AppAdminOrdersOrderIdRoute,

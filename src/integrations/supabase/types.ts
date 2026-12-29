@@ -106,6 +106,7 @@ export type Database = {
           hero_title: string;
           id: number;
           instagram_url: string | null;
+          invoice_tax_note: string | null;
           legal_name: string | null;
           legal_updated_at: string | null;
           ninea: string | null;
@@ -134,6 +135,7 @@ export type Database = {
           hero_title?: string;
           id?: number;
           instagram_url?: string | null;
+          invoice_tax_note?: string | null;
           legal_name?: string | null;
           legal_updated_at?: string | null;
           ninea?: string | null;
@@ -162,6 +164,7 @@ export type Database = {
           hero_title?: string;
           id?: number;
           instagram_url?: string | null;
+          invoice_tax_note?: string | null;
           legal_name?: string | null;
           legal_updated_at?: string | null;
           ninea?: string | null;
@@ -269,6 +272,8 @@ export type Database = {
           delivery_fee: number;
           delivery_zone_id: string | null;
           id: string;
+          invoice_issued_at: string | null;
+          invoice_number: string | null;
           notes: string | null;
           processing_at: string | null;
           ready_at: string | null;
@@ -300,6 +305,8 @@ export type Database = {
           delivery_fee?: number;
           delivery_zone_id?: string | null;
           id?: string;
+          invoice_issued_at?: string | null;
+          invoice_number?: string | null;
           notes?: string | null;
           processing_at?: string | null;
           ready_at?: string | null;
@@ -331,6 +338,8 @@ export type Database = {
           delivery_fee?: number;
           delivery_zone_id?: string | null;
           id?: string;
+          invoice_issued_at?: string | null;
+          invoice_number?: string | null;
           notes?: string | null;
           processing_at?: string | null;
           ready_at?: string | null;

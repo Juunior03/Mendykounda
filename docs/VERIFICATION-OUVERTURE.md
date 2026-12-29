@@ -55,3 +55,6 @@ Suivre [HEBERGEMENT.md](HEBERGEMENT.md) : Cloudflare, nom de domaine, réglages 
 
 ### Sécurité (OWASP Top 10)
 Voir [SECURITE.md](SECURITE.md) : migration `20261028090000_security_hardening.sql` à exécuter, et réglages d'authentification Supabase à faire (mot de passe 8 caractères avec lettres et chiffres, mots de passe divulgués, compte admin protégé).
+
+### Factures
+Migration à exécuter : `supabase/migrations/20261030090000_invoices.sql`. Chaque commande reçoit un numéro de facture continu (MK-AAAA-00001…) au moment où elle passe « Payée ». Le client télécharge sa facture en PDF depuis « Mes commandes ». Renseigne dans **Admin › Pages légales** la raison sociale, le NINEA, le RCCM et la **mention fiscale** (régime TVA) que ton comptable te conseille.

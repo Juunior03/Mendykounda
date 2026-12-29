@@ -5,7 +5,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, PackageX, RotateCcw } from "lucide-react";
+import { Check, PackageX, RotateCcw, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { openChat } from "@/lib/farm";
@@ -277,6 +277,15 @@ function OrderCard({ order: o }: Readonly<{ order: Order }>) {
 
         <div className="space-y-2">
           {canPayWithWave(o) && <WavePayButton orderId={o.id} className="w-full" />}
+          {o.invoice_number && (
+            <Link
+              to="/facture/$orderId"
+              params={{ orderId: o.id }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-full border border-border px-4 py-1.5 text-sm hover:bg-secondary"
+            >
+              <FileText className="h-4 w-4" /> Facture
+            </Link>
+          )}
           {canCustomerCancel(o.status, o.payment_status) ? (
             <CancelButton orderId={o.id} />
           ) : (

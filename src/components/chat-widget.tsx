@@ -70,7 +70,7 @@ export function ChatWidget() {
   if (loading || !user || isAdmin) return null;
 
   return (
-    <>
+    <div className="print:hidden">
       {open && (
         <div className="fixed bottom-24 right-4 z-50 w-[min(380px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border bg-background shadow-2xl md:right-6">
           <div className="flex items-center justify-between border-b border-border bg-secondary px-4 py-3">
@@ -103,6 +103,6 @@ export function ChatWidget() {
           </span>
         )}
       </button>
-    </>
+    </div>
   );
 }

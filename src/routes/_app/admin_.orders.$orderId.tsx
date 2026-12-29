@@ -16,6 +16,7 @@ import {
   Printer,
   Scale,
   StickyNote,
+  FileText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -283,9 +284,18 @@ function OrderSheet({ order }: Readonly<{ order: SheetOrder }>) {
               {items.length > 1 ? "s" : ""} · {formatPrice(total)}
             </p>
           </div>
-          <Button variant="outline" onClick={() => globalThis.print()}>
-            <Printer className="h-4 w-4" /> Imprimer le bon de livraison
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {order.invoice_number && (
+              <Button asChild variant="outline">
+                <Link to="/facture/$orderId" params={{ orderId: order.id }}>
+                  <FileText className="h-4 w-4" /> Facture {order.invoice_number}
+                </Link>
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => globalThis.print()}>
+              <Printer className="h-4 w-4" /> Imprimer le bon de livraison
+            </Button>
+          </div>
         </div>
 
         {order.slaughter_date && (

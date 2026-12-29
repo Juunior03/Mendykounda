@@ -36,6 +36,7 @@ export const DEFAULT_FARM: FarmSettings = {
   terms_body: null,
   privacy_body: null,
   legal_updated_at: null,
+  invoice_tax_note: null,
 };
 
 export const farmSettingsQuery = () =>
