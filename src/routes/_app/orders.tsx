@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Check, PackageX, RotateCcw, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { notifyCustomerOfStatus } from "@/lib/notify";
 import { openChat } from "@/lib/farm";
 import { cartStore } from "@/lib/cart";
 import { formatDate, formatPrice } from "@/lib/format";
@@ -476,6 +477,7 @@ function CancelButton({ orderId }: Readonly<{ orderId: string }>) {
       return;
     }
     toast.success("Commande annulée");
+    void notifyCustomerOfStatus(orderId, "cancelled", "Confirmation envoyée par e-mail");
     void qc.invalidateQueries({ queryKey: ["my-orders"] });
     void qc.invalidateQueries({ queryKey: ["products"] });
     void qc.invalidateQueries({ queryKey: ["product"] });

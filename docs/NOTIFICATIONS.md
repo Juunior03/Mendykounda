@@ -14,12 +14,13 @@ un **e-mail de suivi** :
 | « Partir en livraison » | **Votre commande est en route** : articles avec le poids réel pesé, total, montant à régler au livreur (ou « déjà réglée »), rappel de garder son téléphone à portée |
 | « Marquer comme livrée » ou « Retirée à la ferme » | **Commande livrée, merci !** : invitation à donner son avis, réclamation sous 24 heures |
 | « Annuler la commande » | **Commande annulée** : motif choisi par la ferme, et annonce du remboursement sous 7 jours si elle était payée |
+| Le client annule lui-même dans « Mes commandes » | **Commande bien annulée** au client (avec son motif, s'il en a donné un), et alerte **« Commande annulée par le client »** sur `ADMIN_EMAIL` |
 
 Un message « Client prévenu par e-mail » s'affiche dans l'admin quand l'e-mail
 est parti. Un seul e-mail par passage : un double clic n'en envoie pas deux,
 mais une nouvelle tentative de livraison après un échec en renvoie un. Pas
-d'e-mail quand le client annule lui-même, ni pour l'annulation automatique des
-paiements Wave abandonnés. Les e-mails de suivi ne partent pas en SMS.
+d'e-mail pour l'annulation automatique des paiements Wave abandonnés (Wave
+n'est pas encore activé). Les e-mails de suivi ne partent pas en SMS.
 
 Exemple de SMS (129 caractères, un seul SMS) :
 

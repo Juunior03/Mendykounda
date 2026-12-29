@@ -507,6 +507,62 @@ export function buildStatusEmail(
   return { subject: `Commande ${no} annulée — MendyKounda`, html, text };
 }
 
+/** Confirmation au client qui a annulé lui-même sa commande. */
+export function buildCustomerCancelEmail(
+  order: NotifyOrder,
+  siteUrl: string,
+  farm: FarmInfo = DEFAULT_FARM_INFO,
+) {
+  const no = orderNumber(order.id);
+  const shopUrl = `${siteUrl.replace(/\/$/, "")}/shop`;
+  const name = firstName(order.shipping_full_name);
+  const hello = name ? `Bonjour ${escapeHtml(name)},` : "Bonjour,";
+  const helloText = name ? `Bonjour ${name},` : "Bonjour,";
+  const reason = order.cancel_reason?.trim();
+  const html = layout(
+    `Commande ${no} annulée`,
+    `<p style="margin:0 0 12px">${hello}</p>
+     <h1 style="margin:0 0 8px;font-size:20px">Votre commande n° ${no} est bien annulée.</h1>
+     <p style="margin:0 0 12px">Comme vous l'avez demandé, elle ne sera pas préparée ni livrée. Vous n'avez rien à payer.</p>
+     ${reason ? `<p style="margin:0 0 12px;color:#555">Motif indiqué : ${escapeHtml(reason)}</p>` : ""}
+     <p style="margin:0;color:#555">Ce n'était pas vous ? Écrivez-nous vite depuis la messagerie du site.</p>
+     ${button(shopUrl, "Retourner à la boutique")}`,
+    farm,
+  );
+  const text = [
+    helloText,
+    "",
+    `Votre commande ${no} est bien annulée : elle ne sera pas préparée ni livrée. Vous n'avez rien à payer.`,
+    ...(reason ? [`Motif indiqué : ${reason}`] : []),
+    "Ce n'était pas vous ? Écrivez-nous vite depuis la messagerie du site.",
+    `Boutique : ${shopUrl}`,
+  ].join("\n");
+  return { subject: `Commande ${no} annulée — MendyKounda`, html, text };
+}
+
+/** Alerte à la ferme : un client a annulé sa commande. */
+export function buildAdminCancelEmail(
+  order: NotifyOrder,
+  siteUrl: string,
+  farm: FarmInfo = DEFAULT_FARM_INFO,
+) {
+  const no = orderNumber(order.id);
+  const adminUrl = `${siteUrl.replace(/\/$/, "")}/admin/orders/${order.id}`;
+  const reason = order.cancel_reason?.trim() || "non précisé";
+  const html = layout(
+    `Commande ${no} annulée par le client`,
+    `<h1 style="margin:0 0 8px;font-size:20px">Commande n° ${no} annulée par le client</h1>
+     <p style="margin:0 0 12px;color:#555">${escapeHtml(order.shipping_full_name)} · ${escapeHtml(order.shipping_phone)} · ${escapeHtml(order.shipping_city)}</p>
+     <p style="margin:0 0 12px">Motif : <strong>${escapeHtml(reason)}</strong></p>
+     ${totalRows(order, "Total")}
+     <p style="margin:16px 0 0;color:#555">Les articles ont été remis en stock automatiquement.</p>
+     <p style="margin:24px 0 0"><a href="${escapeHtml(adminUrl)}" style="color:#15803d;font-weight:bold">Voir la commande</a></p>`,
+    farm,
+  );
+  const text = `Commande ${no} annulée par le client ${order.shipping_full_name} (${order.shipping_phone}). Motif : ${reason}. Total ${formatFcfa(order.total_amount)}. ${adminUrl}`;
+  return { subject: `Commande ${no} annulée par le client`, html, text };
+}
+
 /* ------------------------------------------------------------------ */
 /* Orchestration                                                       */
 /* ------------------------------------------------------------------ */
@@ -572,9 +628,10 @@ const EVENT_AT: Record<StatusKind, keyof NotifyOrder> = {
 };
 
 /**
- * E-mail de suivi au client après un changement de statut fait par la ferme.
- * Réservé à l'équipe (rôle admin) ; n'envoie rien si la commande n'est plus
- * à ce statut (clic périmé) ou si le client a annulé lui-même.
+ * E-mail de suivi au client après un changement de statut. Demandé par
+ * l'équipe (rôle admin), ou par le client lui-même pour sa propre annulation
+ * (il reçoit alors une confirmation, et la ferme une alerte). N'envoie rien
+ * si la commande n'est plus à ce statut (clic périmé).
  */
 export async function notifyStatus(
   deps: { repo: NotifyRepo; mailer?: Mailer; config: NotifyConfig },
@@ -583,22 +640,32 @@ export async function notifyStatus(
   kind: StatusKind,
 ): Promise<{ email: ChannelResult }> {
   const { repo, mailer, config } = deps;
-  if (!(await repo.isAdmin(userId))) throw new ForbiddenError("Réservé à l'équipe de la ferme");
   const order = await repo.getOrder(orderId);
+  // Annulation par le client : le client lui-même peut demander l'e-mail.
+  const byCustomer = kind === "cancelled" && order?.cancelled_by === "customer";
+  const allowed = (byCustomer && order?.user_id === userId) || (await repo.isAdmin(userId));
+  if (!allowed) throw new ForbiddenError("Réservé à l'équipe de la ferme");
   if (!order) throw new NotFoundError("Commande introuvable");
 
   const eventAt = order[EVENT_AT[kind]] as string | null | undefined;
   const stale = order.status !== kind || !eventAt;
-  const byCustomer = kind === "cancelled" && order.cancelled_by === "customer";
-  if (stale || byCustomer || !mailer || !config.emailFrom) return { email: "skipped" };
+  if (stale || !mailer || !config.emailFrom) return { email: "skipped" };
 
   const to = await repo.getUserEmail(order.user_id);
   if (!to) return { email: "skipped" };
   if (!(await repo.claimStatus(order.id, kind, eventAt))) return { email: "already_sent" };
   try {
     const farm = (await repo.getFarm?.().catch(() => null)) ?? DEFAULT_FARM_INFO;
-    const msg = buildStatusEmail(order, kind, config.siteUrl, farm);
+    const msg = byCustomer
+      ? buildCustomerCancelEmail(order, config.siteUrl, farm)
+      : buildStatusEmail(order, kind, config.siteUrl, farm);
     await mailer.sendEmail({ to, toName: order.shipping_full_name, ...msg });
+    // Alerte à la ferme quand c'est le client qui annule.
+    if (byCustomer && config.adminEmail) {
+      await mailer
+        .sendEmail({ to: config.adminEmail, ...buildAdminCancelEmail(order, config.siteUrl, farm) })
+        .catch((err) => console.error("[order-notify] alerte annulation:", err));
+    }
     return { email: "sent" };
   } catch (err) {
     console.error(`[order-notify] ${kind} ${order.id}:`, err);

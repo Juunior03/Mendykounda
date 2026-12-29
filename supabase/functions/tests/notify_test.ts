@@ -447,33 +447,19 @@ Deno.test("notifyStatus : nouvelle tentative de livraison = nouvel e-mail", asyn
   assertEquals(f.emails.length, 2);
 });
 
-Deno.test(
-  "notifyStatus : rien si statut périmé, annulation par le client ou e-mail non configuré",
-  async () => {
-    const f = fakeSenders();
-    const send = (
-      o: NotifyOrder,
-      kind: "shipped" | "delivered" | "cancelled",
-      config: NotifyConfig = fullConfig,
-    ) => notifyStatus({ repo: memoryRepo(o), mailer: f.mailer, config }, ADMIN, ORDER, kind);
-    assertEquals(await send(shipped(), "delivered"), { email: "skipped" });
-    assertEquals(
-      await send(
-        order({
-          status: "cancelled",
-          cancelled_at: "2026-10-13T08:00:00Z",
-          cancelled_by: "customer",
-        }),
-        "cancelled",
-      ),
-      { email: "skipped" },
-    );
-    assertEquals(await send(shipped(), "shipped", { ...fullConfig, emailFrom: undefined }), {
-      email: "skipped",
-    });
-    assertEquals(f.emails.length, 0);
-  },
-);
+Deno.test("notifyStatus : rien si statut périmé ou e-mail non configuré", async () => {
+  const f = fakeSenders();
+  const send = (
+    o: NotifyOrder,
+    kind: "shipped" | "delivered" | "cancelled",
+    config: NotifyConfig = fullConfig,
+  ) => notifyStatus({ repo: memoryRepo(o), mailer: f.mailer, config }, ADMIN, ORDER, kind);
+  assertEquals(await send(shipped(), "delivered"), { email: "skipped" });
+  assertEquals(await send(shipped(), "shipped", { ...fullConfig, emailFrom: undefined }), {
+    email: "skipped",
+  });
+  assertEquals(f.emails.length, 0);
+});
 
 Deno.test("notifyStatus : un échec libère la réservation pour réessayer", async () => {
   const repo = memoryRepo(shipped());
@@ -510,4 +496,71 @@ Deno.test("order-notify : e-mail de suivi via le handler (type, droits)", async 
   const ok = await handle(post({ order_id: ORDER, kind: "shipped" }), deps(ADMIN));
   assertEquals(await ok.json(), { email: "sent" });
   assertEquals(f.sms.length, 0);
+});
+
+const cancelledByCustomer = () =>
+  order({
+    status: "cancelled",
+    cancelled_at: "2026-10-13T08:00:00Z",
+    cancelled_by: "customer",
+    cancel_reason: "Je n'en ai plus besoin",
+  });
+
+Deno.test("annulation par le client : confirmation au client + alerte à la ferme", async () => {
+  const repo = memoryRepo(cancelledByCustomer());
+  const f = fakeSenders();
+  const deps = { repo, mailer: f.mailer, config: fullConfig };
+  assertEquals(await notifyStatus(deps, USER, ORDER, "cancelled"), { email: "sent" });
+  assertEquals(await notifyStatus(deps, USER, ORDER, "cancelled"), { email: "already_sent" });
+  assertEquals(f.emails.length, 2);
+  assertEquals(f.emails[0].to, "awa@example.sn");
+  assertStringIncludes(f.emails[0].html, "est bien annulée");
+  assertStringIncludes(f.emails[0].html, "Je n&#39;en ai plus besoin");
+  assert(!f.emails[0].html.includes("rembours"));
+  assertEquals(f.emails[1].to, "ferme@mendykounda.sn");
+  assertEquals(f.emails[1].subject, "Commande 0F3A9C21 annulée par le client");
+  assertStringIncludes(f.emails[1].html, "remis en stock");
+});
+
+Deno.test("annulation par le client : personne d'autre ne peut rien déclencher", async () => {
+  const f = fakeSenders();
+  const deps = { repo: memoryRepo(cancelledByCustomer()), mailer: f.mailer, config: fullConfig };
+  await assertRejects(() =>
+    notifyStatus(deps, "33333333-3333-3333-3333-333333333333", ORDER, "cancelled"),
+  );
+  // Le client ne peut pas demander les autres e-mails de suivi…
+  await assertRejects(() =>
+    notifyStatus({ ...deps, repo: memoryRepo(shipped()) }, USER, ORDER, "shipped"),
+  );
+  // … ni l'e-mail d'une commande annulée par la ferme.
+  const byFarm = order({
+    status: "cancelled",
+    cancelled_at: "2026-10-13T08:00:00Z",
+    cancelled_by: "farm",
+  });
+  await assertRejects(() =>
+    notifyStatus({ ...deps, repo: memoryRepo(byFarm) }, USER, ORDER, "cancelled"),
+  );
+  assertEquals(f.emails.length, 0);
+});
+
+Deno.test("annulation par la ferme : e-mail au client, pas d'alerte à la ferme", async () => {
+  const f = fakeSenders();
+  const repo = memoryRepo(
+    order({
+      status: "cancelled",
+      cancelled_at: "2026-10-13T08:00:00Z",
+      cancelled_by: "farm",
+      cancel_reason: "Rupture",
+    }),
+  );
+  const res = await notifyStatus(
+    { repo, mailer: f.mailer, config: fullConfig },
+    ADMIN,
+    ORDER,
+    "cancelled",
+  );
+  assertEquals(res, { email: "sent" });
+  assertEquals(f.emails.length, 1);
+  assertStringIncludes(f.emails[0].html, "a été annulée");
 });
