@@ -1,6 +1,7 @@
 /**
- * Notifications de commande : e-mail de confirmation, SMS de confirmation et
- * alerte « nouvelle commande » pour la ferme. Envoi via l'API Brevo.
+ * Notifications de commande : e-mail de confirmation, SMS de confirmation,
+ * alerte « nouvelle commande » pour la ferme, puis e-mails de suivi
+ * (« En livraison », « Livrée », « Annulée »). Envoi via l'API Brevo.
  *
  * Chaque canal est facultatif : sans configuration, il est simplement ignoré.
  * Un canal n'est envoyé qu'une fois par commande (réservation en base).
@@ -12,6 +13,10 @@ export interface NotifyItem {
   unit_price: number | string;
   /** Vendu au poids réel : montant ajusté après la pesée. */
   sold_by_weight?: boolean;
+  /** Poids réellement pesé (articles au poids), sinon absent. */
+  actual_quantity?: number | string | null;
+  /** Unité du produit (kg, pièce…), pour afficher le poids pesé. */
+  unit?: string | null;
 }
 
 export interface NotifyOrder {
@@ -29,7 +34,17 @@ export interface NotifyOrder {
   shipping_city: string;
   notes: string | null;
   items: NotifyItem[];
+  payment_status?: string;
+  shipped_at?: string | null;
+  delivered_at?: string | null;
+  cancelled_at?: string | null;
+  cancel_reason?: string | null;
+  cancelled_by?: string | null;
 }
+
+/** Étapes qui déclenchent un e-mail de suivi au client. */
+export type StatusKind = "shipped" | "delivered" | "cancelled";
+export const STATUS_KINDS: readonly StatusKind[] = ["shipped", "delivered", "cancelled"];
 
 export type Channel = "email" | "sms";
 
@@ -54,6 +69,11 @@ export interface NotifyRepo {
   claim(orderId: string, channel: Channel): Promise<boolean>;
   /** Annule la réservation après un échec d'envoi (pour pouvoir réessayer). */
   release(orderId: string, channel: Channel): Promise<void>;
+  /** L'utilisateur fait-il partie de l'équipe de la ferme (rôle admin) ? */
+  isAdmin(userId: string): Promise<boolean>;
+  /** Réserve l'e-mail de suivi d'un passage de statut (une fois par passage). */
+  claimStatus(orderId: string, kind: StatusKind, eventAt: string): Promise<boolean>;
+  releaseStatus(orderId: string, kind: StatusKind, eventAt: string): Promise<void>;
 }
 
 export interface Mailer {
@@ -219,12 +239,26 @@ export function buildSms(order: NotifyOrder, siteUrl: string): string {
 
 const firstName = (full: string) => full.trim().split(/\s+/)[0] || "";
 
+/** Article au poids pas encore pesé : son montant reste une estimation. */
+const awaitingWeight = (it: NotifyItem) => !!it.sold_by_weight && it.actual_quantity == null;
+
+const lineAmount = (it: NotifyItem) =>
+  Number(it.unit_price) * Number(it.actual_quantity ?? it.quantity);
+
+function quantityLabel(it: NotifyItem) {
+  if (it.actual_quantity != null) {
+    const weight = String(Number(it.actual_quantity)).replace(".", ",");
+    return `pesé : ${weight}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}`;
+  }
+  return `× ${it.quantity}${it.sold_by_weight ? " (estimé)" : ""}`;
+}
+
 function itemsRows(order: NotifyOrder) {
   return order.items
     .map(
       (it) => `<tr>
-          <td style="padding:8px 0;border-bottom:1px solid #eee">${escapeHtml(it.product_name)} <span style="color:#777">× ${it.quantity}${it.sold_by_weight ? " (estimé)" : ""}</span></td>
-          <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:right;white-space:nowrap">${it.sold_by_weight ? "≈ " : ""}${formatFcfa(Number(it.unit_price) * it.quantity)}</td>
+          <td style="padding:8px 0;border-bottom:1px solid #eee">${escapeHtml(it.product_name)} <span style="color:#777">${quantityLabel(it)}</span></td>
+          <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:right;white-space:nowrap">${awaitingWeight(it) ? "≈ " : ""}${formatFcfa(lineAmount(it))}</td>
         </tr>`,
     )
     .join("");
@@ -291,7 +325,7 @@ export function buildCustomerEmail(
      <p style="margin:24px 0 0">
        <a href="${escapeHtml(ordersUrl)}" style="display:inline-block;background:#d97706;color:#1a1a1a;text-decoration:none;padding:10px 20px;border-radius:999px;font-weight:bold">Suivre ma commande</a>
      </p>
-     <p style="margin:16px 0 0;color:#888;font-size:12px">Vous pouvez annuler gratuitement depuis « Mes commandes » tant que la commande n'est pas expédiée.</p>`,
+     <p style="margin:16px 0 0;color:#888;font-size:12px">Vous pouvez annuler gratuitement depuis « Mes commandes » tant que la préparation n'a pas commencé.</p>`,
     farm,
   );
 
@@ -347,12 +381,136 @@ export function buildAdminEmail(
 }
 
 /* ------------------------------------------------------------------ */
+/* E-mails de suivi                                                    */
+/* ------------------------------------------------------------------ */
+
+const button = (href: string, label: string) =>
+  `<p style="margin:24px 0 0"><a href="${escapeHtml(href)}" style="display:inline-block;background:#d97706;color:#1a1a1a;text-decoration:none;padding:10px 20px;border-radius:999px;font-weight:bold">${label}</a></p>`;
+
+function totalRows(order: NotifyOrder, totalLabel: string) {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px">
+       ${itemsRows(order)}
+       <tr>
+         <td style="padding:8px 0;border-bottom:1px solid #eee">Livraison</td>
+         <td style="padding:8px 0;border-bottom:1px solid #eee;text-align:right;white-space:nowrap">${deliveryLabel(order)}</td>
+       </tr>
+       <tr>
+         <td style="padding:12px 0 0;font-weight:bold">${totalLabel}</td>
+         <td style="padding:12px 0 0;text-align:right;font-weight:bold;white-space:nowrap">${formatFcfa(order.total_amount)}</td>
+       </tr>
+     </table>`;
+}
+
+/** Montant à payer au livreur, ou mention « déjà réglée ». */
+function paymentLine(order: NotifyOrder) {
+  if (order.payment_status === "paid") return "Commande déjà réglée : rien à payer à la livraison.";
+  const estimate = order.items.some(awaitingWeight) ? " (montant estimé avant pesée)" : "";
+  return `À régler à la livraison : ${formatFcfa(order.total_amount)}${estimate}.`;
+}
+
+/** E-mails « En livraison », « Livrée » et « Annulée ». */
+export function buildStatusEmail(
+  order: NotifyOrder,
+  kind: StatusKind,
+  siteUrl: string,
+  farm: FarmInfo = DEFAULT_FARM_INFO,
+) {
+  const no = orderNumber(order.id);
+  const site = siteUrl.replace(/\/$/, "");
+  const name = firstName(order.shipping_full_name);
+  const hello = name ? `Bonjour ${escapeHtml(name)},` : "Bonjour,";
+  const helloText = name ? `Bonjour ${name},` : "Bonjour,";
+  const address = `${order.shipping_full_name}, ${order.shipping_address}, ${order.shipping_city}`;
+  const contact = farm.phone ? ` ou au ${farm.phone}` : "";
+
+  if (kind === "shipped") {
+    const pay = paymentLine(order);
+    const html = layout(
+      `Commande ${no} en route`,
+      `<p style="margin:0 0 12px">${hello}</p>
+       <h1 style="margin:0 0 8px;font-size:20px">Votre commande part en livraison.</h1>
+       <p style="margin:0 0 16px;color:#555">Commande n° <strong>${no}</strong></p>
+       <p style="margin:0 0 4px;font-weight:bold;color:#15803d">Livraison à : ${escapeHtml(address)}</p>
+       <p style="margin:0 0 20px;color:#555">Gardez votre téléphone à portée : le livreur peut vous appeler au ${escapeHtml(order.shipping_phone)}.</p>
+       ${totalRows(order, "Total")}
+       <p style="margin:16px 0 0;font-weight:bold">${escapeHtml(pay)}</p>
+       ${button(`${site}/orders`, "Suivre ma commande")}`,
+      farm,
+    );
+    const text = [
+      helloText,
+      "",
+      `Votre commande ${no} part en livraison.`,
+      `Livraison à : ${address}`,
+      `Le livreur peut vous appeler au ${order.shipping_phone}.`,
+      `Total : ${formatFcfa(order.total_amount)}`,
+      pay,
+      "",
+      `Suivre ma commande : ${site}/orders`,
+    ].join("\n");
+    return { subject: `Votre commande ${no} est en route — MendyKounda`, html, text };
+  }
+
+  if (kind === "delivered") {
+    const html = layout(
+      `Commande ${no} livrée`,
+      `<p style="margin:0 0 12px">${hello}</p>
+       <h1 style="margin:0 0 8px;font-size:20px">Votre commande a été livrée. Merci !</h1>
+       <p style="margin:0 0 20px;color:#555">Commande n° <strong>${no}</strong> · Total ${formatFcfa(order.total_amount)}</p>
+       <p style="margin:0 0 8px">Nous espérons que nos produits vous plaisent. Votre avis aide les autres clients et nous aide à nous améliorer.</p>
+       <p style="margin:0;color:#555">Un produit manquant ou abîmé ? Signalez-le-nous sous 24 heures depuis la messagerie du site${escapeHtml(contact)}.</p>
+       ${button(`${site}/orders`, "Donner mon avis")}`,
+      farm,
+    );
+    const text = [
+      helloText,
+      "",
+      `Votre commande ${no} a été livrée. Merci !`,
+      `Total : ${formatFcfa(order.total_amount)}`,
+      "",
+      `Un produit manquant ou abîmé ? Signalez-le-nous sous 24 heures depuis la messagerie du site${contact}.`,
+      `Donner mon avis : ${site}/orders`,
+    ].join("\n");
+    return { subject: `Commande ${no} livrée — merci !`, html, text };
+  }
+
+  // Annulée
+  const reason = order.cancel_reason?.trim();
+  const refund =
+    order.payment_status === "paid"
+      ? `Vous aviez réglé ${formatFcfa(order.total_amount)} : vous serez remboursé${order.payment_method === "wave" ? " sur votre compte Wave" : ""} sous 7 jours.`
+      : "";
+  const html = layout(
+    `Commande ${no} annulée`,
+    `<p style="margin:0 0 12px">${hello}</p>
+     <h1 style="margin:0 0 8px;font-size:20px">Votre commande n° ${no} a été annulée.</h1>
+     ${reason ? `<p style="margin:0 0 12px">Motif : <strong>${escapeHtml(reason)}</strong></p>` : ""}
+     ${refund ? `<p style="margin:0 0 12px;font-weight:bold">${escapeHtml(refund)}</p>` : ""}
+     <p style="margin:0;color:#555">Nous sommes désolés pour ce contretemps. Pour toute question, écrivez-nous depuis la messagerie du site${escapeHtml(contact)}.</p>
+     ${button(`${site}/shop`, "Retourner à la boutique")}`,
+    farm,
+  );
+  const text = [
+    helloText,
+    "",
+    `Votre commande ${no} a été annulée.`,
+    ...(reason ? [`Motif : ${reason}`] : []),
+    ...(refund ? [refund] : []),
+    "",
+    `Pour toute question, écrivez-nous depuis la messagerie du site${contact}.`,
+    `Boutique : ${site}/shop`,
+  ].join("\n");
+  return { subject: `Commande ${no} annulée — MendyKounda`, html, text };
+}
+
+/* ------------------------------------------------------------------ */
 /* Orchestration                                                       */
 /* ------------------------------------------------------------------ */
 
 export type ChannelResult = "sent" | "already_sent" | "skipped" | "failed";
 
 export class NotFoundError extends Error {}
+export class ForbiddenError extends Error {}
 
 export async function notifyOrder(
   deps: { repo: NotifyRepo; mailer?: Mailer; sms?: SmsSender; config: NotifyConfig },
@@ -401,4 +559,46 @@ export async function notifyOrder(
   );
 
   return { email, sms: smsResult };
+}
+
+const EVENT_AT: Record<StatusKind, keyof NotifyOrder> = {
+  shipped: "shipped_at",
+  delivered: "delivered_at",
+  cancelled: "cancelled_at",
+};
+
+/**
+ * E-mail de suivi au client après un changement de statut fait par la ferme.
+ * Réservé à l'équipe (rôle admin) ; n'envoie rien si la commande n'est plus
+ * à ce statut (clic périmé) ou si le client a annulé lui-même.
+ */
+export async function notifyStatus(
+  deps: { repo: NotifyRepo; mailer?: Mailer; config: NotifyConfig },
+  userId: string,
+  orderId: string,
+  kind: StatusKind,
+): Promise<{ email: ChannelResult }> {
+  const { repo, mailer, config } = deps;
+  if (!(await repo.isAdmin(userId))) throw new ForbiddenError("Réservé à l'équipe de la ferme");
+  const order = await repo.getOrder(orderId);
+  if (!order) throw new NotFoundError("Commande introuvable");
+
+  const eventAt = order[EVENT_AT[kind]] as string | null | undefined;
+  const stale = order.status !== kind || !eventAt;
+  const byCustomer = kind === "cancelled" && order.cancelled_by === "customer";
+  if (stale || byCustomer || !mailer || !config.emailFrom) return { email: "skipped" };
+
+  const to = await repo.getUserEmail(order.user_id);
+  if (!to) return { email: "skipped" };
+  if (!(await repo.claimStatus(order.id, kind, eventAt))) return { email: "already_sent" };
+  try {
+    const farm = (await repo.getFarm?.().catch(() => null)) ?? DEFAULT_FARM_INFO;
+    const msg = buildStatusEmail(order, kind, config.siteUrl, farm);
+    await mailer.sendEmail({ to, toName: order.shipping_full_name, ...msg });
+    return { email: "sent" };
+  } catch (err) {
+    console.error(`[order-notify] ${kind} ${order.id}:`, err);
+    await repo.releaseStatus(order.id, kind, eventAt);
+    return { email: "failed" };
+  }
 }

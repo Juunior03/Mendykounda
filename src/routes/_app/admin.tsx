@@ -33,6 +33,7 @@ import { CustomersAdmin } from "@/components/admin/customers";
 import { FarmAdmin } from "@/components/admin/farm";
 import { LegalAdmin } from "@/components/admin/legal";
 import { AlertBadge } from "@/components/alert-badge";
+import { notifyCustomerOfStatus } from "@/lib/notify";
 import { ADMIN_ALERTS_KEY, useAdminAlerts } from "@/lib/admin-alerts";
 import { ImagePicker } from "@/components/admin/image-picker";
 import { CancelOrderDialog, DeliverOrderDialog } from "@/components/admin/order-status-dialogs";
@@ -1149,7 +1150,10 @@ function OrdersAdmin({
     setBusy(false);
     setPending(null);
     if (error) toast.error(error.message);
-    else toast.success("Statut mis à jour");
+    else {
+      toast.success("Statut mis à jour");
+      void notifyCustomerOfStatus(id, values.status);
+    }
     void qc.invalidateQueries({ queryKey: ["admin-orders"] });
     void qc.invalidateQueries({ queryKey: ADMIN_ALERTS_KEY });
     void qc.invalidateQueries({ queryKey: ["admin-products"] });
