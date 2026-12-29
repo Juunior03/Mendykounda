@@ -22,16 +22,21 @@ const STATUS_EMAILS = new Set(["shipped", "delivered", "cancelled"]);
 
 /**
  * E-mail de suivi au client (« En livraison », « Livrée », « Annulée »),
- * à appeler par l'admin après un changement de statut réussi.
+ * à appeler après un changement de statut réussi : par l'admin, ou par le
+ * client qui vient d'annuler (confirmation + alerte à la ferme).
  */
-export async function notifyCustomerOfStatus(orderId: string, status: string | undefined) {
+export async function notifyCustomerOfStatus(
+  orderId: string,
+  status: string | undefined,
+  sentMessage = "Client prévenu par e-mail",
+) {
   if (!status || !STATUS_EMAILS.has(status)) return;
   try {
     const { data, error } = await supabase.functions.invoke<{ email?: string }>("order-notify", {
       body: { order_id: orderId, kind: status },
     });
     if (error) throw error;
-    if (data?.email === "sent") toast.success("Client prévenu par e-mail");
+    if (data?.email === "sent") toast.success(sentMessage);
     if (data?.email === "failed") toast.warning("L'e-mail au client n'a pas pu partir");
   } catch (err) {
     console.warn("[notifications] e-mail de suivi impossible :", err);
