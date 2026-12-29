@@ -248,7 +248,8 @@ const lineAmount = (it: NotifyItem) =>
 function quantityLabel(it: NotifyItem) {
   if (it.actual_quantity != null) {
     const weight = String(Number(it.actual_quantity)).replace(".", ",");
-    return `pesé : ${weight}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}`;
+    const unit = it.unit ? ` ${escapeHtml(it.unit)}` : "";
+    return `pesé : ${weight}${unit}`;
   }
   return `× ${it.quantity}${it.sold_by_weight ? " (estimé)" : ""}`;
 }
@@ -422,6 +423,8 @@ export function buildStatusEmail(
   const helloText = name ? `Bonjour ${name},` : "Bonjour,";
   const address = `${order.shipping_full_name}, ${order.shipping_address}, ${order.shipping_city}`;
   const contact = farm.phone ? ` ou au ${farm.phone}` : "";
+  const ordersUrl = `${site}/orders`;
+  const shopUrl = `${site}/shop`;
 
   if (kind === "shipped") {
     const pay = paymentLine(order);
@@ -434,7 +437,7 @@ export function buildStatusEmail(
        <p style="margin:0 0 20px;color:#555">Gardez votre téléphone à portée : le livreur peut vous appeler au ${escapeHtml(order.shipping_phone)}.</p>
        ${totalRows(order, "Total")}
        <p style="margin:16px 0 0;font-weight:bold">${escapeHtml(pay)}</p>
-       ${button(`${site}/orders`, "Suivre ma commande")}`,
+       ${button(ordersUrl, "Suivre ma commande")}`,
       farm,
     );
     const text = [
@@ -459,7 +462,7 @@ export function buildStatusEmail(
        <p style="margin:0 0 20px;color:#555">Commande n° <strong>${no}</strong> · Total ${formatFcfa(order.total_amount)}</p>
        <p style="margin:0 0 8px">Nous espérons que nos produits vous plaisent. Votre avis aide les autres clients et nous aide à nous améliorer.</p>
        <p style="margin:0;color:#555">Un produit manquant ou abîmé ? Signalez-le-nous sous 24 heures depuis la messagerie du site${escapeHtml(contact)}.</p>
-       ${button(`${site}/orders`, "Donner mon avis")}`,
+       ${button(ordersUrl, "Donner mon avis")}`,
       farm,
     );
     const text = [
@@ -476,9 +479,10 @@ export function buildStatusEmail(
 
   // Annulée
   const reason = order.cancel_reason?.trim();
+  const refundTo = order.payment_method === "wave" ? " sur votre compte Wave" : "";
   const refund =
     order.payment_status === "paid"
-      ? `Vous aviez réglé ${formatFcfa(order.total_amount)} : vous serez remboursé${order.payment_method === "wave" ? " sur votre compte Wave" : ""} sous 7 jours.`
+      ? `Vous aviez réglé ${formatFcfa(order.total_amount)} : vous serez remboursé${refundTo} sous 7 jours.`
       : "";
   const html = layout(
     `Commande ${no} annulée`,
@@ -487,7 +491,7 @@ export function buildStatusEmail(
      ${reason ? `<p style="margin:0 0 12px">Motif : <strong>${escapeHtml(reason)}</strong></p>` : ""}
      ${refund ? `<p style="margin:0 0 12px;font-weight:bold">${escapeHtml(refund)}</p>` : ""}
      <p style="margin:0;color:#555">Nous sommes désolés pour ce contretemps. Pour toute question, écrivez-nous depuis la messagerie du site${escapeHtml(contact)}.</p>
-     ${button(`${site}/shop`, "Retourner à la boutique")}`,
+     ${button(shopUrl, "Retourner à la boutique")}`,
     farm,
   );
   const text = [
